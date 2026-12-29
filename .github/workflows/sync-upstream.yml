@@ -10,6 +10,11 @@ on:
 permissions:
   contents: write
   issues: write
+  pull-requests: write
+
+concurrency:
+  group: sync-upstream
+  cancel-in-progress: false
 
 jobs:
   sync:
@@ -32,37 +37,177 @@ jobs:
         run: |
           git remote add upstream https://github.com/NicoIIT/ha-ble-adv.git || git remote set-url upstream https://github.com/NicoIIT/ha-ble-adv.git
           git fetch upstream main
-          
+
           # Conta quantos commits o original tem que nós não temos
           UPSTREAM_COMMITS=$(git rev-list --count HEAD..upstream/main)
           echo "Commits novos encontrados: $UPSTREAM_COMMITS"
-          echo "count=$UPSTREAM_COMMITS" >> $GITHUB_OUTPUT
-          
+          echo "count=$UPSTREAM_COMMITS" >> "$GITHUB_OUTPUT"
+
           if [ "$UPSTREAM_COMMITS" -gt 0 ]; then
-            COMMITS_LIST=$(git log --oneline HEAD..upstream/main | sed ':a;N;$!ba;s/\n/\\n/g' | sed 's/"/\\"/g')
-            echo "has_updates=true" >> $GITHUB_OUTPUT
-            echo "log=$COMMITS_LIST" >> $GITHUB_OUTPUT
+            echo "has_updates=true" >> "$GITHUB_OUTPUT"
+            {
+              echo "log<<EOF"
+              git log --format='- %h %s' HEAD..upstream/main
+              echo "EOF"
+            } >> "$GITHUB_OUTPUT"
           else
-            echo "has_updates=false" >> $GITHUB_OUTPUT
+            echo "has_updates=false" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Realizar Merge Automático
+      - name: Tentar Merge Automático
+        id: merge
         if: steps.check_upstream.outputs.has_updates == 'true'
-        id: do_merge
         run: |
-          git merge upstream/main -m "chore(sync): merge upstream changes from NicoIIT/ha-ble-adv"
-          git push origin main
+          set +e
+          git merge --no-commit --no-ff upstream/main -m "chore(sync): merge upstream changes from NicoIIT/ha-ble-adv"
+          MERGE_STATUS=$?
+          set -e
 
-      - name: Notificar Usuário via Issue no GitHub
-        if: steps.check_upstream.outputs.has_updates == 'true'
+          if [ "$MERGE_STATUS" -eq 0 ]; then
+            git commit -m "chore(sync): merge upstream changes from NicoIIT/ha-ble-adv"
+            echo "status=clean" >> "$GITHUB_OUTPUT"
+          else
+            echo "status=conflicted" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Resolver Conflitos Conhecidos
+        id: resolve
+        if: steps.merge.outputs.status == 'conflicted'
+        run: |
+          if python3 .github/scripts/resolve_sync_conflicts.py; then
+            git add -A
+            git commit -m "chore(sync): merge upstream changes from NicoIIT/ha-ble-adv"
+            echo "status=resolved" >> "$GITHUB_OUTPUT"
+          else
+            echo "status=manual" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Configurar Python para Validação
+        if: >-
+          success() &&
+          (steps.merge.outputs.status == 'clean' || steps.resolve.outputs.status == 'resolved')
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.14'
+          cache: pip
+
+      - name: Instalar Dependências
+        if: >-
+          success() &&
+          (steps.merge.outputs.status == 'clean' || steps.resolve.outputs.status == 'resolved')
+        run: pip install -r .devcontainer/requirements.txt -c .devcontainer/req_ha_default_config
+
+      - name: Executar Testes e Lint
+        id: validate
+        if: >-
+          success() &&
+          (steps.merge.outputs.status == 'clean' || steps.resolve.outputs.status == 'resolved')
+        run: |
+          export PYTHONPATH=:custom_components
+          pytest
+          python3 -m ruff check .
+          python3 -m ruff format . --check
+
+      - name: Publicar Merge na Main
+        id: push
+        if: success() && steps.validate.outcome == 'success'
+        run: git push origin HEAD:main
+
+      - name: Preparar Branch para Revisão
+        id: manual
+        if: "!cancelled() &&
+          steps.check_upstream.outputs.has_updates == 'true' &&
+          steps.push.outcome != 'success'"
+        run: |
+          if [ "${{ steps.merge.outputs.status }}" = "clean" ] || [ "${{ steps.resolve.outputs.status }}" = "resolved" ]; then
+            BRANCH="sync/review-${{ github.run_id }}"
+            git push origin HEAD:refs/heads/"$BRANCH"
+          else
+            git merge --abort 2>/dev/null || true
+            git reset --hard origin/main
+
+            SHORT_SHA=$(git rev-parse --short=12 upstream/main)
+            BRANCH="sync/upstream-$SHORT_SHA"
+
+            if git fetch origin "refs/heads/$BRANCH:refs/remotes/origin/$BRANCH" 2>/dev/null; then
+              EXTRA_COMMITS=$(git rev-list --count "upstream/main..origin/$BRANCH")
+              if [ "$EXTRA_COMMITS" -gt 0 ]; then
+                echo "A branch $BRANCH já possui commits de revisão; preservando o trabalho existente."
+              else
+                git push origin "upstream/main:refs/heads/$BRANCH"
+              fi
+            else
+              git push origin "upstream/main:refs/heads/$BRANCH"
+            fi
+          fi
+          echo "branch=$BRANCH" >> "$GITHUB_OUTPUT"
+
+      - name: Criar ou Atualizar PR de Revisão
+        id: pr
+        if: steps.manual.outputs.branch != ''
         uses: actions/github-script@v7
         with:
           script: |
-            const commits = `${{ steps.check_upstream.outputs.log }}`.replace(/\\n/g, '\n');
+            const { owner, repo } = context.repo;
+            const branch = '${{ steps.manual.outputs.branch }}';
+            const title = 'chore(sync): revisão da sincronização com upstream';
+            const body = [
+              'A sincronização automática não pôde ser publicada diretamente na `main`.',
+              '',
+              'Esta branch foi preparada para revisão. Se houver conflitos, use **Resolve conflicts** no GitHub, confirme a resolução e aguarde os checks antes de fazer o merge.',
+              '',
+              `Branch: \`${branch}\``,
+              `Execução: ${context.serverUrl}/${owner}/${repo}/actions/runs/${context.runId}`
+            ].join('\n');
+
+            const { data: pulls } = await github.rest.pulls.list({
+              owner,
+              repo,
+              state: 'open',
+              base: 'main',
+              head: `${owner}:${branch}`
+            });
+
+            let pr;
+            if (pulls.length > 0) {
+              ({ data: pr } = await github.rest.pulls.update({
+                owner,
+                repo,
+                pull_number: pulls[0].number,
+                title,
+                body
+              }));
+            } else {
+              ({ data: pr } = await github.rest.pulls.create({
+                owner,
+                repo,
+                head: branch,
+                base: 'main',
+                title,
+                body,
+                maintainer_can_modify: true
+              }));
+            }
+            core.setOutput('url', pr.html_url);
+
+      - name: Notificar Usuário via Issue no GitHub
+        if: success() && steps.push.outcome == 'success'
+        uses: actions/github-script@v7
+        env:
+          COMMITS_LOG: ${{ steps.check_upstream.outputs.log }}
+          AUTO_RESOLVED: ${{ steps.resolve.outputs.status == 'resolved' }}
+        with:
+          script: |
+            const commits = process.env.COMMITS_LOG;
+            const automatic = process.env.AUTO_RESOLVED === 'true';
             const body = [
               '### O robô sincronizou novidades do projeto original!',
               '',
-              'As seguintes alterações foram mescladas com sucesso na branch `main`:',
+              automatic
+                ? 'Os conflitos conhecidos foram resolvidos automaticamente e os testes passaram antes da atualização da `main`.'
+                : 'As alterações foram mescladas com sucesso e os testes passaram antes da atualização da `main`.',
+              '',
+              'Commits incorporados:',
               '```text',
               commits,
               '```',
@@ -76,14 +221,36 @@ jobs:
               body: body
             });
 
-      - name: Notificar em Caso de Conflito
-        if: failure() && steps.check_upstream.outputs.has_updates == 'true'
+      - name: Notificar em Caso de Revisão Necessária
+        if: "!cancelled() && steps.pr.outputs.url != ''"
         uses: actions/github-script@v7
+        env:
+          PR_URL: ${{ steps.pr.outputs.url }}
         with:
           script: |
-            await github.rest.issues.create({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              title: '⚠️ [Atenção] Conflito detectado na sincronização automática',
-              body: 'Ocorreu um conflito ao tentar mesclar automaticamente as alterações recentes de `NicoIIT/ha-ble-adv`. Por favor, resolva o conflito no seu Git local ou me avise para eu te ajudar!'
+            const { owner, repo } = context.repo;
+            const title = '⚠️ [Atenção] Conflito detectado na sincronização automática';
+            const body = [
+              'A sincronização automática precisa de revisão antes de alterar a `main`.',
+              '',
+              `Pull Request preparado: ${process.env.PR_URL}`,
+              '',
+              'Abra o PR, use **Resolve conflicts** se necessário e faça o merge somente depois de revisar a resolução e os checks.'
+            ].join('\n');
+
+            const query = `repo:${owner}/${repo} is:issue is:open in:title "${title}"`;
+            const { data: existing } = await github.rest.search.issuesAndPullRequests({
+              q: query,
+              per_page: 1
             });
+
+            if (existing.total_count > 0) {
+              await github.rest.issues.update({
+                owner,
+                repo,
+                issue_number: existing.items[0].number,
+                body
+              });
+            } else {
+              await github.rest.issues.create({ owner, repo, title, body });
+            }
