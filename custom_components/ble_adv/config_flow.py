@@ -64,6 +64,9 @@ from .const import (
     CONF_PAIRED,
     CONF_PARAMS,
     CONF_PHONE_APP,
+    CONF_PRESET_SLEEP,
+    CONF_PRESET_TURBO,
+    CONF_PRESET_WORK,
     CONF_PRESETS,
     CONF_RAW,
     CONF_REFRESH_DIR_ON_START,
@@ -78,6 +81,7 @@ from .const import (
     CONF_TRANS_SET,
     CONF_TYPE_NONE,
     CONF_USE_DIR,
+    CONF_USE_NIGHT_MODE,
     CONF_USE_OSC,
     DOMAIN,
 )
@@ -746,6 +750,10 @@ class BleAdvConfigFlow(ConfigFlow, domain=DOMAIN):
         if user_input is not None:
             self._data[CONF_LIGHTS] = self._convert_to_list(LIGHT_TYPE, user_input)
             self._data[CONF_FANS] = self._convert_to_list(FAN_TYPE, user_input)
+            if self._data[CONF_LIGHTS] and self._data[CONF_LIGHTS][0].get(CONF_USE_NIGHT_MODE):
+                self._data[CONF_TECHNICAL][CONF_TRANS_SET] = "nm_as_second_light"
+            elif self._data[CONF_TECHNICAL].get(CONF_TRANS_SET) == "nm_as_second_light":
+                self._data[CONF_TECHNICAL][CONF_TRANS_SET] = BleAdvCodec.DEF_TRANS_NAME
             if self._has_one_entity():
                 if self._finalize_requested:
                     return await self.async_step_finalize()
@@ -760,6 +768,8 @@ class BleAdvConfigFlow(ConfigFlow, domain=DOMAIN):
         # Build one section for each Light supported by the codec
         for i, feats in enumerate(codec.get_supported_features(LIGHT_TYPE, tr_set)):
             if ATTR_SUB_TYPE in feats:
+                if i == 1 and self._data[CONF_LIGHTS][0].get(CONF_USE_NIGHT_MODE):
+                    continue
                 opts = self._data[CONF_LIGHTS][i]
                 types = [*feats[ATTR_SUB_TYPE], CONF_TYPE_NONE]
                 schema_opts: dict[vol.Schemable, Any] = {
@@ -772,6 +782,8 @@ class BleAdvConfigFlow(ConfigFlow, domain=DOMAIN):
                     schema_opts[vol.Required(CONF_REFRESH_ON_START, default=opts.get(CONF_REFRESH_ON_START, False))] = bool
                 if LIGHT_TYPE_CWW in types:
                     schema_opts[vol.Required(CONF_REVERSED, default=opts.get(CONF_REVERSED, False))] = bool
+                if i == 0 and "nm_as_second_light" in codec.get_translator_sets():
+                    schema_opts[vol.Required(CONF_USE_NIGHT_MODE, default=opts.get(CONF_USE_NIGHT_MODE, False))] = bool
                 schema_opts[vol.Required(CONF_FORCED_CMDS, default=opts.get(CONF_FORCED_CMDS, []))] = self._get_multi_selector(
                     CONF_FORCED_CMDS, forced_cmds
                 )
@@ -804,6 +816,30 @@ class BleAdvConfigFlow(ConfigFlow, domain=DOMAIN):
                     presets = feats[ATTR_PRESET]
                     def_presets = [preset for preset in opts.get(CONF_PRESETS, presets) if preset in presets]
                     schema_opts[vol.Required(CONF_PRESETS, default=def_presets)] = self._get_multi_selector(CONF_PRESETS, list(presets))
+                # Bounded speed choices: "none", "1", ... "max_speed"
+                fan_type = opts.get(CONF_TYPE, types[0] if types else CONF_TYPE_NONE)
+                if fan_type and fan_type != CONF_TYPE_NONE and fan_type[:-5].isdigit():
+                    max_speed = int(fan_type[:-5])
+                else:
+                    max_speed = max(feats[ATTR_SPEED_COUNT]) if feats[ATTR_SPEED_COUNT] else 6
+                speed_choices = ["none", *[str(n) for n in range(1, max_speed + 1)]]
+
+                def_sleep = opts.get(CONF_PRESET_SLEEP, "1")
+                if def_sleep not in speed_choices:
+                    def_sleep = "none"
+                schema_opts[vol.Optional(CONF_PRESET_SLEEP, default=def_sleep)] = self._get_selector("speed_options", speed_choices)
+
+                def_work_val = str(max(1, round(max_speed / 2)))
+                def_work = opts.get(CONF_PRESET_WORK, def_work_val)
+                if def_work not in speed_choices:
+                    def_work = "none"
+                schema_opts[vol.Optional(CONF_PRESET_WORK, default=def_work)] = self._get_selector("speed_options", speed_choices)
+
+                def_turbo_val = str(max_speed)
+                def_turbo = opts.get(CONF_PRESET_TURBO, def_turbo_val)
+                if def_turbo not in speed_choices:
+                    def_turbo = "none"
+                schema_opts[vol.Optional(CONF_PRESET_TURBO, default=def_turbo)] = self._get_selector("speed_options", speed_choices)
                 sections[f"{FAN_TYPE}_{i}"] = (schema_opts, CONF_TYPE in opts or (self._test_with_fan and i == 0))
 
         # Finalize schema with all sections

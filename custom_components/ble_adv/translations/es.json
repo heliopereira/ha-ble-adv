@@ -182,7 +182,8 @@
               "refresh_on_start": "Forzar refresco de color / brillo al ENCENDER",
               "reversed": "Invertir Frío / Cálido",
               "forced_cmds": "Comandos enviados siempre, incluso si nada ha cambiado",
-              "effects": "Modos de luz"
+              "effects": "Modos de luz",
+              "use_night_mode": "Activar Modo Nocturno / Sleep (Luz Nocturna)"
             }
           },
           "light_1": {
@@ -216,7 +217,10 @@
               "refresh_dir_on_start": "Forzar refresco del sentido al ENCENDER",
               "refresh_osc_on_start": "Forzar refresco de la oscilación al ENCENDER",
               "forced_cmds": "Comandos enviados siempre, incluso si nada ha cambiado",
-              "presets": "Modos de ventilador"
+              "presets": "Modos de ventilador",
+              "preset_sleep": "Ajuste Modo Dormir",
+              "preset_work": "Ajuste Modo Trabajo",
+              "preset_turbo": "Ajuste Modo Turbo"
             }
           },
           "fan_1": {
@@ -228,7 +232,10 @@
               "refresh_dir_on_start": "Forzar refresco del sentido al ENCENDER",
               "refresh_osc_on_start": "Forzar refresco de la oscilación al ENCENDER",
               "forced_cmds": "Comandos enviados siempre, incluso si nada ha cambiado",
-              "presets": "Modos de ventilador"
+              "presets": "Modos de ventilador",
+              "preset_sleep": "Ajuste Modo Dormir",
+              "preset_work": "Ajuste Modo Trabajo",
+              "preset_turbo": "Ajuste Modo Turbo"
             }
           },
           "fan_2": {
@@ -240,7 +247,10 @@
               "refresh_dir_on_start": "Forzar refresco del sentido al ENCENDER",
               "refresh_osc_on_start": "Forzar refresco de la oscilación al ENCENDER",
               "forced_cmds": "Comandos enviados siempre, incluso si nada ha cambiado",
-              "presets": "Modos de ventilador"
+              "presets": "Modos de ventilador",
+              "preset_sleep": "Ajuste Modo Dormir",
+              "preset_work": "Ajuste Modo Trabajo",
+              "preset_turbo": "Ajuste Modo Turbo"
             }
           }
         }
@@ -366,6 +376,19 @@
         "nm_as_second_light": "Modo noche como segunda luz",
         "br_after_ct": "Reenviar el brillo después de la temperatura de color"
       }
+    },
+    "speed_options": {
+      "options": {
+        "none": "Desactivado",
+        "1": "Velocidad 1",
+        "2": "Velocidad 2",
+        "3": "Velocidad 3",
+        "4": "Velocidad 4",
+        "5": "Velocidad 5",
+        "6": "Velocidad 6",
+        "7": "Velocidad 7",
+        "8": "Velocidad 8"
+      }
     }
   },
   "entity": {
@@ -386,7 +409,10 @@
           "preset_mode": {
             "state": {
               "breeze": "Modo Brisa",
-              "sleep": "Modo Sueño"
+              "sleep": "Modo Sueño",
+              "sleep_mode": "Modo Dormir",
+              "work_mode": "Modo Trabajo",
+              "turbo": "Modo Turbo"
             }
           }
         }
@@ -397,7 +423,10 @@
           "preset_mode": {
             "state": {
               "breeze": "Modo Brisa",
-              "sleep": "Modo Sueño"
+              "sleep": "Modo Sueño",
+              "sleep_mode": "Modo Dormir",
+              "work_mode": "Modo Trabajo",
+              "turbo": "Modo Turbo"
             }
           }
         }
@@ -408,7 +437,10 @@
           "preset_mode": {
             "state": {
               "breeze": "Modo Brisa",
-              "sleep": "Modo Sueño"
+              "sleep": "Modo Sueño",
+              "sleep_mode": "Modo Dormir",
+              "work_mode": "Modo Trabajo",
+              "turbo": "Modo Turbo"
             }
           }
         }
@@ -450,6 +482,9 @@
             }
           }
         }
+      },
+      "night_mode": {
+        "name": "Luz Nocturna"
       }
     }
   },
