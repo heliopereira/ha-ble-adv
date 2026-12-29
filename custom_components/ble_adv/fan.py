@@ -47,6 +47,8 @@ from .const import (
 )
 from .device import ATTR_IS_ON, BleAdvDevice, BleAdvEntAttr, BleAdvEntity, BleAdvStateAttribute
 
+FAN_BASE_FEATURES = FanEntityFeature.TURN_ON | FanEntityFeature.TURN_OFF | FanEntityFeature.SET_SPEED
+
 
 def get_speed_presets(options: dict[str, Any], max_speed: int) -> dict[str, int]:
     """Extract speed presets from configured options respecting max_speed limits."""
@@ -67,11 +69,10 @@ def get_speed_presets(options: dict[str, Any], max_speed: int) -> dict[str, int]
 
 def create_entity(options: dict[str, Any], device: BleAdvDevice, index: int) -> BleAdvFan:
     """Create a Fan Entity from the entry."""
-    features = FanEntityFeature.TURN_ON | FanEntityFeature.TURN_OFF | FanEntityFeature.SET_SPEED
+    features = FAN_BASE_FEATURES
     presets = list(options.get(CONF_PRESETS, []))
     speed_count = int(options[CONF_TYPE][:-5])
     speed_presets = get_speed_presets(options, speed_count)
-
     if options.get(CONF_USE_OSC, False):
         features |= FanEntityFeature.OSCILLATE
     if options.get(CONF_USE_DIR, False):
