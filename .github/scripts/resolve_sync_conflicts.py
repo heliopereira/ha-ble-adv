@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+# ruff: noqa: INP001
 """Resolve apenas os conflitos conhecidos da sincronização com o upstream.
 
 O script sai com código 0 somente quando todos os conflitos são reconhecidos e
@@ -23,7 +23,7 @@ MARKER_RE = re.compile(r"^(<<<<<<<|=======|>>>>>>>)", re.MULTILINE)
 def conflicted_files() -> list[str]:
     """Lista arquivos com conflitos não resolvidos no índice do Git."""
     result = subprocess.run(
-        ["git", "diff", "--name-only", "--diff-filter=U"],
+        ["git", "diff", "--name-only", "--diff-filter=U"],  # noqa: S607
         check=True,
         capture_output=True,
         text=True,
@@ -117,27 +117,28 @@ RESOLVERS: dict[str, Callable[[str, str], str]] = {
 
 
 def main() -> int:
+    """Resolve os conflitos suportados e retorna o código de saída."""
     files = conflicted_files()
     if not files:
-        print("Nenhum conflito para resolver.")
+        sys.stdout.write("Nenhum conflito para resolver.\n")
         return 0
 
     resolved_files: dict[Path, str] = {}
     for filename in files:
         resolver = RESOLVERS.get(filename)
         if resolver is None:
-            print(f"Conflito não suportado: {filename}", file=sys.stderr)
+            sys.stderr.write(f"Conflito não suportado: {filename}\n")
             return 1
         try:
             path = Path(filename)
             resolved_files[path] = replace_conflicts(path.read_text(encoding="utf-8"), resolver)
         except (OSError, ValueError) as err:
-            print(f"Não foi possível resolver {filename}: {err}", file=sys.stderr)
+            sys.stderr.write(f"Não foi possível resolver {filename}: {err}\n")
             return 1
 
     for path, content in resolved_files.items():
         path.write_text(content, encoding="utf-8")
-        print(f"Conflito resolvido automaticamente: {path}")
+        sys.stdout.write(f"Conflito resolvido automaticamente: {path}\n")
     return 0
 
 
